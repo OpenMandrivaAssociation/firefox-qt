@@ -368,6 +368,10 @@ Patch140:	0042-Bug-2054387-Qt-stick-compositor-offsets-across-rebuilds.patch
 # an origin or a device-pixel column shared one pixel, so the title and the
 # comments stepped with the video. Keep a per-node id across scene rebuilds.
 Patch141:	0043-Bug-2054387-Qt-keep-compositor-snap-per-node.patch
+# Partial presents at DPR 1.5 rounded device damage to DIP and back. A
+# one-pixel change in that rect translated the whole player. Copy the
+# device pixels 1:1.
+Patch142:	0044-Bug-2054387-Qt-partial-present-device-blit.patch
 
 BuildRequires:	doxygen
 BuildRequires:	gnutar
@@ -417,6 +421,11 @@ BuildRequires:	pkgconfig(glib-2.0)
 BuildRequires:	pkgconfig(gl)
 BuildRequires:	pkgconfig(libdrm)
 BuildRequires:	pkgconfig(gbm)
+# kde-appmenu-protocol.c includes wayland-util.h. configure allows
+# wayland-client to be missing, and ABF 702917 then failed the compile.
+BuildRequires:	pkgconfig(wayland-client)
+BuildRequires:	pkgconfig(wayland-egl)
+BuildRequires:	pkgconfig(xkbcommon)
 BuildRequires:	pkgconfig(libpipewire-0.3)
 BuildRequires:	pkgconfig(libspa-0.2)
 BuildRequires:	pkgconfig(hunspell)
