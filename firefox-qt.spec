@@ -32,12 +32,11 @@
 
 %bcond_with valgrind
 
-# pgo seems to cause segfault on znver1
-%ifarch znver1
+# The PGO profile server aborts at startup in the ABF chroot
+# (user namespace clone returns EPERM, then abort, exit -11).
+# znver1 was already excluded. x86_64 703038 and aarch64 703037
+# die the same way. znver1 703035 published this NEVR without PGO.
 %bcond_with pgo
-%else
-%bcond_without pgo
-%endif
 
 %define build_py python3
 
