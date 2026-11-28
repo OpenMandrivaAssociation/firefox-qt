@@ -229,7 +229,7 @@
 # Locales
 %{expand:%(for lang in %{langlist}; do echo "%%global locale_$lang $(echo $lang | cut -d _ -f 1) "; done)}
 
-%define beta b1
+%define beta b3
 
 Summary:	Qt port of the Firefox web browser
 Name:		firefox-qt
@@ -371,6 +371,12 @@ Patch141:	0043-Bug-2054387-Qt-keep-compositor-snap-per-node.patch
 # one-pixel change in that rect translated the whole player. Copy the
 # device pixels 1:1.
 Patch142:	0044-Bug-2054387-Qt-partial-present-device-blit.patch
+# Qt forwards every mouse event to the active popup and this widget ignored
+# it, so Gecko dispatched the click twice. The synthesized click landed on
+# the page, and the tab close button did nothing while the hover preview
+# was open. Ignore events the popup does not accept, and roll popups up
+# the way GTK does.
+Patch143:	0045-Bug-2054387-Qt-do-not-double-dispatch-popup-mouse.patch
 
 BuildRequires:	doxygen
 BuildRequires:	gnutar
