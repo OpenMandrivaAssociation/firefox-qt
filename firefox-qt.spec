@@ -229,7 +229,7 @@
 # Locales
 %{expand:%(for lang in %{langlist}; do echo "%%global locale_$lang $(echo $lang | cut -d _ -f 1) "; done)}
 
-%define beta b3
+%define beta b4
 
 Summary:	Qt port of the Firefox web browser
 Name:		firefox-qt
