@@ -377,6 +377,18 @@ Patch142:	0044-Bug-2054387-Qt-partial-present-device-blit.patch
 # was open. Ignore events the popup does not accept, and roll popups up
 # the way GTK does.
 Patch143:	0045-Bug-2054387-Qt-do-not-double-dispatch-popup-mouse.patch
+# Header-bar colors were snapshotted before QApplication (white on white),
+# and the Wayland appmenu protocol hid the in-window menubar with no panel
+# applet to replace it.
+Patch144:	0047-Bug-2054387-Qt-restore-chrome-colors-and-menubar.patch
+# Main and secondary windows stole activation from each other. Show() and
+# SetFocus(Raise::No) kept calling requestActivate, and during the race
+# neither window was isActive(), so both fired xdg-activation until KWin
+# died. Closing one window stopped it.
+Patch145:	0048-Bug-2054387-Qt-stop-toplevel-activation-loop.patch
+# Ctrl+letter arrived as a C0 control character, so XUL shortcuts such as
+# Ctrl+W and Ctrl+Q never matched.
+Patch146:	0049-Bug-2054387-Qt-shortcuts-use-unmodified-key.patch
 
 BuildRequires:	doxygen
 BuildRequires:	gnutar
