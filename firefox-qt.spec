@@ -282,6 +282,12 @@ Patch62:	https://src.fedoraproject.org/rpms/firefox/raw/rawhide/f/mozilla-151680
 # In-tree HarfBuzz: Clang 23 promotes -Wunused-template via -Wunused error pragma
 Patch71:	firefox-harfbuzz-clang-unused-template.patch
 
+# Bug 2097852. TCPSocket registers its TLS listener after STATUS_CONNECTED_TO.
+# If the handshake already finished, the listener was never called and the
+# socket stayed in "connecting". Gecko 162.0b5 (Thunderbird 162.0b4) already
+# has this. Firefox 162.0b4 does not.
+Patch80:	firefox-162.0b4-bug-2097852-tls-handshake-listener.patch
+
 # Qt support
 Patch100:	0001-Bug-2054387-Build-system-add-cairo-qt-toolkit-option.patch
 Patch101:	0002-Bug-2054387-widget-qt-add-exclusive-Qt-6-widget-back.patch
