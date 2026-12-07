@@ -1,0 +1,261 @@
+From: OpenMandriva <packager@openmandriva.org>
+Subject: [PATCH] Bug 2054387 - Qt: send portal file-chooser filters as a(sa(us))
+
+pdf.js Save always attaches a *.pdf filter. The portal FileChooser
+options dict is a{sv}, so each value is already a variant. Wrapping the
+filter list in QDBusVariant again made xdg-desktop-portal see type v
+instead of a(sa(us)) and reject SaveFile. That error was reported as a
+cancel, so the save dialog never appeared.
+
+Pass the registered filter list directly, include current_folder as a
+NUL-terminated byte path, and fall back to QFileDialog when the portal
+call fails. A user cancel stays a cancel. Safe to copy onto Firefox.
+Does not touch comm/.
+
+diff -Naur a/widget/qt/PortalFileChooser.cpp b/widget/qt/PortalFileChooser.cpp
+--- a/widget/qt/PortalFileChooser.cpp	2026-12-07 21:59:33.772469427 +0100
++++ b/widget/qt/PortalFileChooser.cpp	2026-12-07 22:00:41.707429077 +0100
+@@ -11,6 +11,7 @@
+ #include <unistd.h>
+ 
+ #pragma GCC visibility push(default)
++#include <QFileInfo>
+ #include <QUrl>
+ #include <QtDBus/QDBusArgument>
+ #include <QtDBus/QDBusConnection>
+@@ -18,7 +19,6 @@
+ #include <QtDBus/QDBusMetaType>
+ #include <QtDBus/QDBusObjectPath>
+ #include <QtDBus/QDBusPendingReply>
+-#include <QtDBus/QDBusVariant>
+ #pragma GCC visibility pop
+ 
+ namespace mozilla::widget {
+@@ -213,7 +213,8 @@
+   if (reply.isError()) {
+     LOG("portal Open/Save call failed: %s",
+         qPrintable(reply.error().message()));
+-    Finish(int32_t(nsIFilePicker::returnCancel), {});
++    // Not a user cancel. The caller falls back to QFileDialog.
++    Finish(kPortalFileChooserFailed, {});
+     return;
+   }
+   // Prefer the object path returned by the portal.
+@@ -227,13 +228,14 @@
+             QStringLiteral("Response"), this,
+             SLOT(OnResponse(uint, QVariantMap)))) {
+       LOG("failed to connect Response on %s", qPrintable(mRequestPath));
+-      Finish(int32_t(nsIFilePicker::returnCancel), {});
++      Finish(kPortalFileChooserFailed, {});
+     }
+   }
+ }
+ 
+ bool PortalFileChooser::Start(int32_t aMode, const nsAString& aTitle,
+                               const nsAString& aDefault,
++                              const nsACString& aDirectory,
+                               const nsTArray<nsString>& aFilters,
+                               const nsTArray<nsString>& aFilterNames) {
+   if (!QDBusConnection::sessionBus().isConnected()) {
+@@ -255,10 +257,13 @@
+     return false;
+   }
+ 
+-  // Options are a{sv}: every value must be a D-Bus VARIANT. Plain bools and
+-  // strings are fine; complex types need QDBusVariant wrapping. Putting a raw
+-  // QDBusArgument in the map crashes in QDBusMarshaller::appendVariantInternal
+-  // (Save Link As).
++  // Options are a{sv}. Qt wraps each map value in one variant. A registered
++  // QList<PortalFilter> already marshals as a(sa(us)). Wrapping that list in
++  // QDBusVariant makes the portal see type `v` and reject SaveFile
++  // ("Expected type 'a(sa(us))' for option 'filters', got 'v'"). pdf.js Save
++  // always sends a *.pdf filter, so the dialog never appears and the save is
++  // reported as a cancel. Do not put a raw QDBusArgument in the map either:
++  // that crashes QDBusMarshaller::appendVariantInternal.
+   QVariantMap options;
+   options.insert(QStringLiteral("handle_token"), token);
+   options.insert(QStringLiteral("multiple"),
+@@ -281,10 +286,20 @@
+ 
+   QList<PortalFilter> filters = BuildPortalFilters(aFilters, aFilterNames);
+   if (!filters.isEmpty()) {
+-    // a(sa(us)) via registered meta-types, wrapped as VARIANT for a{sv}.
+-    options.insert(
+-        QStringLiteral("filters"),
+-        QVariant::fromValue(QDBusVariant(QVariant::fromValue(filters))));
++    options.insert(QStringLiteral("filters"), QVariant::fromValue(filters));
++  }
++
++  // current_folder is ay, absolute path, NUL-terminated. A missing directory
++  // must not be sent: some portals reject the whole SaveFile call.
++  if (!aDirectory.IsEmpty()) {
++    QByteArray folder(aDirectory.BeginReading(), int(aDirectory.Length()));
++    while (folder.endsWith('\0')) {
++      folder.chop(1);
++    }
++    if (QFileInfo(QString::fromLocal8Bit(folder)).isDir()) {
++      folder.append('\0');
++      options.insert(QStringLiteral("current_folder"), folder);
++    }
+   }
+ 
+   const char* method =
+diff -Naur a/widget/qt/PortalFileChooser.h b/widget/qt/PortalFileChooser.h
+--- a/widget/qt/PortalFileChooser.h	2026-12-07 21:59:33.774231839 +0100
++++ b/widget/qt/PortalFileChooser.h	2026-12-07 22:00:41.708823215 +0100
+@@ -20,6 +20,11 @@
+ 
+ namespace mozilla::widget {
+ 
++// The portal rejected the request before the user could answer. Distinct from
++// nsIFilePicker::returnCancel so the caller can open QFileDialog instead of
++// dropping the save.
++constexpr int32_t kPortalFileChooserFailed = -1;
++
+ // xdg-desktop-portal FileChooser over QtDBus (no GIO).
+ class PortalFileChooser final : public QObject {
+   Q_OBJECT
+@@ -31,9 +36,10 @@
+   explicit PortalFileChooser(DoneCallback aDone);
+   ~PortalFileChooser() override;
+ 
+-  // aMode: nsIFilePicker modeOpen / modeOpenMultiple / modeSave / modeGetFolder
++  // aMode: nsIFilePicker modeOpen / modeOpenMultiple / modeSave / modeGetFolder.
++  // aDirectory is a native path used as current_folder (may be empty).
+   bool Start(int32_t aMode, const nsAString& aTitle, const nsAString& aDefault,
+-             const nsTArray<nsString>& aFilters,
++             const nsACString& aDirectory, const nsTArray<nsString>& aFilters,
+              const nsTArray<nsString>& aFilterNames);
+ 
+  private Q_SLOTS:
+diff -Naur a/widget/qt/nsFilePicker.cpp b/widget/qt/nsFilePicker.cpp
+--- a/widget/qt/nsFilePicker.cpp	2026-12-07 21:59:33.775956941 +0100
++++ b/widget/qt/nsFilePicker.cpp	2026-12-07 22:00:41.710636327 +0100
+@@ -119,34 +119,85 @@
+ #endif
+ }
+ 
++static QString Utf16ToQ(const nsAString& aStr) {
++  return QString::fromUtf16(
++      reinterpret_cast<const char16_t*>(aStr.BeginReading()),
++      int(aStr.Length()));
++}
++
++// QFileDialog name filters are "Label (*.pdf *.txt);;Other (*)".
++static QString FiltersForQt(const nsTArray<nsString>& aFilters,
++                            const nsTArray<nsString>& aNames) {
++  QStringList parts;
++  for (size_t i = 0; i < aFilters.Length(); ++i) {
++    QString pattern = Utf16ToQ(aFilters[i]);
++    pattern.replace(QLatin1Char(';'), QLatin1Char(' '));
++    pattern = pattern.simplified();
++    if (pattern.isEmpty()) {
++      continue;
++    }
++    const QString name =
++        (i < aNames.Length() && !aNames[i].IsEmpty()) ? Utf16ToQ(aNames[i])
++                                                      : pattern;
++    parts.append(QStringLiteral("%1 (%2)").arg(name, pattern));
++  }
++  return parts.join(QStringLiteral(";;"));
++}
++
++static QString DirectoryForQt(nsIFile* aDirectory) {
++  if (!aDirectory) {
++    return QString();
++  }
++  nsAutoCString native;
++  if (NS_FAILED(aDirectory->GetNativePath(native))) {
++    return QString();
++  }
++  return QString::fromLocal8Bit(native.get());
++}
++
+ void nsFilePicker::OpenWithQt(nsIFilePickerShownCallback* aCallback) {
+   mFiles.Clear();
+-  QString title = QString::fromUtf16(
+-      reinterpret_cast<const char16_t*>(mTitle.BeginReading()),
+-      int(mTitle.Length()));
++  QString title = Utf16ToQ(mTitle);
++  const QString directory = DirectoryForQt(mDisplayDirectory);
++  QString selection = directory;
++  if (!mDefault.IsEmpty()) {
++    const QString name = Utf16ToQ(mDefault);
++    if (selection.isEmpty()) {
++      selection = name;
++    } else {
++      if (!selection.endsWith(QLatin1Char('/'))) {
++        selection += QLatin1Char('/');
++      }
++      selection += name;
++    }
++  }
++  const QString filters = FiltersForQt(mFilters, mFilterNames);
+ 
+   QStringList selected;
+   nsIFilePicker::ResultCode result = nsIFilePicker::returnCancel;
+ 
+   if (mMode == nsIFilePicker::modeGetFolder) {
+-    QString dir = QFileDialog::getExistingDirectory(nullptr, title);
++    QString dir = QFileDialog::getExistingDirectory(nullptr, title, directory);
+     if (!dir.isEmpty()) {
+       selected << dir;
+       result = nsIFilePicker::returnOK;
+     }
+   } else if (mMode == nsIFilePicker::modeSave) {
+-    QString file = QFileDialog::getSaveFileName(nullptr, title);
++    QString file =
++        QFileDialog::getSaveFileName(nullptr, title, selection, filters);
+     if (!file.isEmpty()) {
+       selected << file;
+       result = nsIFilePicker::returnOK;
+     }
+   } else if (mMode == nsIFilePicker::modeOpenMultiple) {
+-    selected = QFileDialog::getOpenFileNames(nullptr, title);
++    selected =
++        QFileDialog::getOpenFileNames(nullptr, title, selection, filters);
+     if (!selected.isEmpty()) {
+       result = nsIFilePicker::returnOK;
+     }
+   } else {
+-    QString file = QFileDialog::getOpenFileName(nullptr, title);
++    QString file =
++        QFileDialog::getOpenFileName(nullptr, title, selection, filters);
+     if (!file.isEmpty()) {
+       selected << file;
+       result = nsIFilePicker::returnOK;
+@@ -172,6 +223,11 @@
+   auto* chooser = new widget::PortalFileChooser(
+       [self = RefPtr{this}, cb = nsCOMPtr{aCallback}](
+           int32_t aResultCode, const QStringList& aPaths) {
++        if (aResultCode == widget::kPortalFileChooserFailed) {
++          LOG("portal failed; falling back to QFileDialog");
++          self->OpenWithQt(cb);
++          return;
++        }
+         self->mFiles.Clear();
+         if (aResultCode == int32_t(nsIFilePicker::returnOK)) {
+           for (const QString& path : aPaths) {
+@@ -187,8 +243,6 @@
+           }
+         }
+         if (aResultCode != int32_t(nsIFilePicker::returnOK)) {
+-          // Portal failed or cancelled after start — fall back to QFileDialog
+-          // only on hard failure (cancel is cancel).
+           LOG("portal finished result=%d paths=%d", aResultCode,
+               int(aPaths.size()));
+         }
+@@ -197,7 +251,12 @@
+         }
+       });
+ 
+-  if (chooser->Start(mMode, mTitle, mDefault, mFilters, mFilterNames)) {
++  nsAutoCString directory;
++  if (mDisplayDirectory) {
++    mDisplayDirectory->GetNativePath(directory);
++  }
++  if (chooser->Start(mMode, mTitle, mDefault, directory, mFilters,
++                     mFilterNames)) {
+     return true;
+   }
+   delete chooser;

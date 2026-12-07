@@ -236,7 +236,7 @@ Name:		firefox-qt
 # IMPORTANT: When updating, you MUST also update the l10n files by running
 # download.sh after editing the version number
 Version:	162.0
-Release:	%{?beta:0.%{beta}.}1
+Release:	%{?beta:0.%{beta}.}2
 License:	MPLv1+
 Group:		Networking/WWW
 Url:		https://www.mozilla.com/firefox/
@@ -395,6 +395,10 @@ Patch145:	0048-Bug-2054387-Qt-stop-toplevel-activation-loop.patch
 # Ctrl+letter arrived as a C0 control character, so XUL shortcuts such as
 # Ctrl+W and Ctrl+Q never matched.
 Patch146:	0049-Bug-2054387-Qt-shortcuts-use-unmodified-key.patch
+# pdf.js Save sends a *.pdf filter. The portal rejected that list because it
+# was wrapped in an extra D-Bus variant (type v instead of a(sa(us))), and the
+# error was treated as cancel, so the save dialog never appeared.
+Patch147:	0050-Bug-2054387-Qt-portal-filechooser-filter-type.patch
 
 BuildRequires:	doxygen
 BuildRequires:	gnutar
