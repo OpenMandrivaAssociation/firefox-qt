@@ -229,14 +229,12 @@
 # Locales
 %{expand:%(for lang in %{langlist}; do echo "%%global locale_$lang $(echo $lang | cut -d _ -f 1) "; done)}
 
-%define beta b4
-
 Summary:	Qt port of the Firefox web browser
 Name:		firefox-qt
 # IMPORTANT: When updating, you MUST also update the l10n files by running
 # download.sh after editing the version number
 Version:	162.0
-Release:	%{?beta:0.%{beta}.}2
+Release:	%{?beta:0.%{beta}.}1
 License:	MPLv1+
 Group:		Networking/WWW
 Url:		https://www.mozilla.com/firefox/
@@ -281,12 +279,6 @@ Patch62:	https://src.fedoraproject.org/rpms/firefox/raw/rawhide/f/mozilla-151680
 
 # In-tree HarfBuzz: Clang 23 promotes -Wunused-template via -Wunused error pragma
 Patch71:	firefox-harfbuzz-clang-unused-template.patch
-
-# Bug 2097852. TCPSocket registers its TLS listener after STATUS_CONNECTED_TO.
-# If the handshake already finished, the listener was never called and the
-# socket stayed in "connecting". Gecko 162.0b5 (Thunderbird 162.0b4) already
-# has this. Firefox 162.0b4 does not.
-Patch80:	firefox-162.0b4-bug-2097852-tls-handshake-listener.patch
 
 # Qt support
 Patch100:	0001-Bug-2054387-Build-system-add-cairo-qt-toolkit-option.patch
